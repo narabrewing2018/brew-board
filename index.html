@@ -133,6 +133,12 @@ button,input,select{font:inherit;color:inherit}
 .addform label.chk{grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:12px}
 .addform label.chk input{width:17px;height:17px;flex:none;margin:0;accent-color:var(--accent)}
 .task.evt{grid-template-columns:22px minmax(0,1fr)}
+/* 仕込み準備の段（2026-12-10）：仕込の前日のルールを1つにまとめて段で出す */
+.task.pgrp label{font-weight:700}
+.task.pstep{margin-left:22px;padding-block:3px}
+.task.pstep label{font-size:13px}
+.pcount{font-family:var(--f-mono);font-size:11px}
+.pcount.all{color:var(--ok);font-weight:700}
 .evm{width:10px;height:10px;border-radius:50%;background:var(--accent);margin:6px 0 0 4px}
 .addform label{font-size:11.5px;color:var(--muted);display:grid;gap:3px}
 .agenda{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
@@ -358,7 +364,7 @@ function hueOf(s){return 'var(--h'+(parseInt(h32(s.beer||s.name||'x'),36)%8)+')'
 
 /* ---------- derived tasks ---------- */
 function tankTasks(D){const out=[],seen=new Set();if(!S.sched)return out;const ds=dnToIso(D);
-  const push=(key,text,tank,sub,na)=>{if(seen.has(key))return;seen.add(key);out.push({key,text,tank,sub,na:!!na,date:ds});};
+  const push=(key,text,tank,sub,na,x)=>{if(seen.has(key))return;seen.add(key);out.push({key,text,tank,sub,na:!!na,date:ds,...(x||{})});};
   for(const t of S.sched.tanks)for(const s of t.segs){const who=(s.beer||s.name||'(名称なし)')+(s.no?' #'+s.no:'');
     for(const e of s.events){if(e.dn!==D)continue;
       if(e.type==='受入'&&e.from)continue; // shown with the FV's 移動
@@ -368,12 +374,22 @@ function tankTasks(D){const out=[],seen=new Set();if(!S.sched)return out;const d
       push(h32(`ev|${t.label}|${e.type||e.label}|${bkey(s)}|${ds}`),`${tr?'移送':e.label}　${w}`,tag);
       if(e.type!=='受入')for(const r of S.rules)if(r.kind==='event'&&r.event===e.type&&cs(r.label))push(h32(`rl|${cs(r.label)}|${bkey(s)}|${ds}`),`${cs(r.label)}　${w}`,t.label,true);
       if(e.acid)push(h32(`acid|${t.label}|${ds}`),'酸洗浄',t.label);}
-    if(s.kind==='FV'&&s.startType==='仕込')for(const r of S.rules)if(r.kind==='offset'&&cs(r.label)&&(!cs(r.event)||cs(r.event)==='仕込')&&s.startDn+(+r.days||0)===D)push(h32(`ro|${r.id}|${bkey(s)}|${ds}`),`${cs(r.label)}　${who}`,t.label,true);
+    if(s.kind==='FV'&&s.startType==='仕込')for(const r of S.rules)if(r.kind==='offset'&&cs(r.label)&&(!cs(r.event)||cs(r.event)==='仕込')&&s.startDn+(+r.days||0)===D)push(h32(`ro|${r.id}|${bkey(s)}|${ds}`),`${cs(r.label)}　${who}`,t.label,true,false,(+r.days||0)===-1?{prep:bkey(s)+'|'+t.label,step:cs(r.label),who}:null);
     /* offset rules on other events (e.g. 缶詰 -2 = 2 days before canning; 土日祝なら前の平日へ) */
     for(const e of s.events)for(const r of S.rules){if(r.kind!=='offset'||!cs(r.label)||!cs(r.event)||cs(r.event)==='仕込'||e.type!==cs(r.event))continue;
       const n=+r.days||0;let tg=e.dn+n;if(n<0)tg=bizBack(tg);
       if(tg===D)push(h32(`ro|${r.id}|${bkey(s)}|${ds}`),`${cs(r.label)}　${who}`,t.label,true,true);}}
   return out;}
+/* 仕込み準備の段（2026-12-10 石原さん依頼）：「仕込」の前日（-1）のルールを、バッチ・タンクごとに1つの「仕込み準備」にまとめる。
+   段の順は PREP_ORDER（石原タスク帳の仕込み準備と同じ順）。ここに無い名前のルールは後ろに並ぶ。キーは各ルールのまま */
+const PREP_ORDER=['ハンドルバルブ取り付け','ソルトチェックと補充','CLT加水','HLT加水と湯沸かし','レシピ打ち出し','麦芽粉砕','SIP'];
+const CIRC='①②③④⑤⑥⑦⑧⑨⑩⑪⑫';
+function prepSplit(list){const rest=[],groups=[],by={};
+  for(const t of list){if(!t.prep){rest.push({t});continue;}
+    let g=by[t.prep];if(!g){g=by[t.prep]={prep:t.prep,who:t.who,tank:t.tank,date:t.date,steps:[]};groups.push(g);rest.push({g});}g.steps.push(t);}
+  const ix=n=>{const i=PREP_ORDER.indexOf(n);return i<0?99:i;};
+  for(const g of groups)g.steps=g.steps.map((t,i)=>({t,i})).sort((a,b)=>ix(a.t.step)-ix(b.t.step)||a.i-b.i).map(x=>x.t);
+  return rest;}
 function routinesFor(D){const p=parts(D),lastDay=new Date(Date.UTC(p.y,p.m,0)).getUTCDate();
   return S.routines.filter(r=>{switch(r.freq){case 'daily':return true;case 'weekdays':return p.w>=1&&p.w<=5;case 'weekly':return p.w===(+r.dow||0);
     case 'monthly':{const dom=Math.max(1,Math.min(31,+r.dom||1));return p.d===Math.min(dom,lastDay);}
@@ -448,14 +464,19 @@ function dhHTML(seg,al){const inf=dhInfo(bkey(seg),seg.brewDn);
   return `<div class="dh">${chips}${meta?`<span class="dhm">${esc(meta)}</span>`:''}</div>`;}
 function taskLi({id,checked,text,meta,attrs,del}){return `<li class="task${checked?' done':''}"><input type="checkbox" id="${id}" ${attrs} ${checked?'checked':''} ${(!S.db||S.canWrite===false)?'disabled':''}><label for="${id}">${esc(text)}</label><span class="meta">${meta||''}${del||''}</span></li>`;}
 function renderTasks(){const D=isoToDn(S.view),ds=S.view;let total=0,doneN=0;const groups=[];
-  const tt=tankTasks(D).map(t=>{const c=isDone(ds,t.key);total++;if(c)doneN++;return taskLi({id:'d'+t.key,checked:c,text:t.text,meta:`<span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${ds}" data-key="${t.key}" data-label="${esc(t.text)}"`});});
+  const tli=t=>{const c=isDone(ds,t.key);total++;if(c)doneN++;return taskLi({id:'d'+t.key,checked:c,text:t.text,meta:`<span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${ds}" data-key="${t.key}" data-label="${esc(t.text)}"`});};
+  const tt=prepSplit(tankTasks(D)).map(({t,g})=>{if(t)return tli(t);
+    const dn=g.steps.filter(x=>isDone(ds,x.key)).length,all=dn===g.steps.length;total+=g.steps.length;doneN+=dn;
+    const pk=esc(JSON.stringify(g.steps.map(x=>[x.key,x.text])));
+    const head=`<li class="task pgrp${all?' done':''}"><input type="checkbox" id="p${h32(g.prep+ds)}" data-date="${ds}" data-pkeys="${pk}" ${all?'checked':''} ${(!S.db||S.canWrite===false)?'disabled':''}><label for="p${h32(g.prep+ds)}">${esc('仕込み準備　'+g.who)}</label><span class="meta"><span class="pcount${all?' all':''}">${dn}/${g.steps.length}</span><span class="tag">${esc(g.tank)}</span></span></li>`;
+    return head+g.steps.map((x,i)=>{const c=isDone(ds,x.key);return taskLi({id:'d'+x.key,checked:c,text:(CIRC[i]||'・')+' '+x.step,meta:'',attrs:`data-date="${ds}" data-key="${x.key}" data-label="${esc(x.text)}"`}).replace('class="task','class="task pstep');}).join('');});
   const al=(ds<=S.today?dhAlerts(D):[]).map(a=>`<li class="task"><span class="al-mark" aria-hidden="true">!</span><span>${esc(a.label)}　${esc(a.who)}</span><span class="meta"><span class="late">${a.dueLbl} ${md(a.due)}</span><span class="tag">${esc(a.tank)}</span></span></li>`);
   if(al.length)groups.push(['アラート（Excelの作業記録に書くと消えます）',al,'']);
   const evs=S.routines.filter(r=>r.freq==='date'&&cs(r.note)===ds).sort((a,b)=>(a.order||0)-(b.order||0)).map(r=>`<li class="task evt"><span class="evm" aria-hidden="true"></span><span>${esc(cs(r.title)||'（無題）')}</span></li>`);
   if(evs.length)groups.push(['予定',evs,'']);
   groups.push(['タンク作業（スケジュールから）',tt,'この日のタンク作業はありません']);
   const carry=[];for(let k=3;k>=1;k--){const pd=D-k,pds=dnToIso(pd);if(pds<dnToIso(isoToDn(S.today)-3))continue;
-    for(const t of tankTasks(pd))if(!isDone(pds,t.key))carry.push(taskLi({id:'c'+t.key+k,checked:false,text:t.text,meta:`<span class="late">${md(pd)}</span><span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${pds}" data-key="${t.key}" data-label="${esc(t.text)}"`}));}
+    for(const t of tankTasks(pd))if(!isDone(pds,t.key))carry.push(taskLi({id:'c'+t.key+k,checked:false,text:t.prep?'仕込み準備：'+t.text:t.text,meta:`<span class="late">${md(pd)}</span><span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${pds}" data-key="${t.key}" data-label="${esc(t.text)}"`}));}
   if(carry.length)groups.push(['持ち越し（過去3日の未完了）',carry,'']);
   const rt=routinesFor(D).map(r=>{const key='r-'+r.id,c=isDone(ds,key);total++;if(c)doneN++;return taskLi({id:'r'+r.id,checked:c,text:cs(r.title)||'（無題）',meta:(r.freq==='interval'&&!c?`<span>${(l=>l?'前回 '+md(isoToDn(l)):'未実施')(intervalLast(r,ds))}</span>`:'')+(r.note?`<span>${esc(r.note)}</span>`:''),attrs:`data-date="${ds}" data-key="${key}" data-label="${esc(cs(r.title))}"`});});
   groups.push(['定例',rt,S.db?'この日の定例タスクはありません':'']);
@@ -468,7 +489,7 @@ function renderTasks(){const D=isoToDn(S.view),ds=S.view;let total=0,doneN=0;con
   html+=groups.map(([h,items,emp])=>`<div class="grp"><h3><span>${h}</span><span>${items.length?items.length+'件':''}</span></h3>${items.length?`<ul class="tl">${items.join('')}</ul>`:(emp?`<div class="empty-line">${emp}</div>`:'')}</div>`).join('');
   $('#taskBody').innerHTML=html;$('#taskCount').textContent=total?`${doneN} / ${total} 完了`:'';
   // agenda
-  const ag=[];for(let k=1;k<=7;k++){const d=D+k,dds=dnToIso(d);const its=[...tankTasks(d).map(t=>`<li><span class="tag">${esc(t.tank)}</span> ${esc(t.text)}</li>`),
+  const ag=[];for(let k=1;k<=7;k++){const d=D+k,dds=dnToIso(d);const its=[...prepSplit(tankTasks(d)).map(({t,g})=>t?`<li><span class="tag">${esc(t.tank)}</span> ${esc(t.text)}</li>`:`<li><span class="tag">${esc(g.tank)}</span> ${esc('仕込み準備（'+g.steps.length+'段）　'+g.who)}</li>`),
     ...S.tasks.filter(t=>!t.done&&t.due===dds).map(t=>`<li>${esc(cs(t.title))}${t.who?` <span class="sub">${esc(t.who)}</span>`:''}</li>`)];
     if(its.length)ag.push(`<div class="ag-day"><span class="dd">${mdw(d)}</span><ul>${its.join('')}</ul></div>`);}
   $('#agenda').innerHTML=ag.join('')||'<div class="empty-line">予定されている作業はありません</div>';}
@@ -516,6 +537,12 @@ document.addEventListener('change',async ev=>{const el=ev.target;if(!S.db)return
     else if(el.dataset.stage){await S.db.doc('stages/'+el.dataset.stage).set({bkey:el.dataset.bkey,stage:el.value,at:Date.now()});}
     else if(el.dataset.rid){let v=el.value;if(el.dataset.f==='dow'||el.dataset.f==='dom')v=+v;await S.db.doc('routines/'+el.dataset.rid).update({[el.dataset.f]:v});}
     else if(el.dataset.lid){let v=el.value;if(el.dataset.f==='days')v=+v;await S.db.doc('rules/'+el.dataset.lid).update({[el.dataset.f]:v});}
+  }catch(e){writeErr(e);}});
+/* 仕込み準備の上の行：全段をまとめて付ける／外す（2026-12-10） */
+document.addEventListener('change',async ev=>{const el=ev.target;if(!S.db||!el.dataset||!el.dataset.pkeys)return;
+  let ks=[];try{ks=JSON.parse(el.dataset.pkeys);}catch(e){return;}const ds=el.dataset.date,on=el.checked;
+  try{for(const [key,label] of ks){const id=ds+'_'+key;if(on===isDone(ds,key))continue;
+      if(on)await S.db.doc('done/'+id).set({date:ds,key,label,at:Date.now()});else await S.db.doc('done/'+id).delete();}
   }catch(e){writeErr(e);}});
 document.addEventListener('click',async ev=>{
   const b=ev.target.closest('[data-del],[data-rdel],[data-ldel]');if(!b||!S.db)return;
@@ -613,7 +640,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){const t=t
   window.addEventListener('appinstalled',()=>{bar.hidden=true;});
 })();
 /* ---------- app: new-version notice ---------- */
-const APP_VERSION='20261027-1040';
+const APP_VERSION='20261210-1425';
 let updateShown=false;
 async function checkUpdate(){if(updateShown||!navigator.onLine)return;
   try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
