@@ -138,6 +138,13 @@ button,input,select{font:inherit;color:inherit}
 .task.pstep{margin-left:22px;padding-block:3px}
 .task.pstep label{font-size:13px}
 .pcount{font-family:var(--f-mono);font-size:11px}
+.cmark{width:17px;height:17px;margin-top:2px;border:2px dashed var(--accent);border-radius:4px;font-size:11px;line-height:13px;text-align:center;font-weight:700;box-sizing:border-box}
+.cmark.ok{border:0;background:var(--ok);color:#fff}.cmark.ng{border:0;background:var(--today);color:#fff}
+.cbtn{font:inherit;font-size:11.5px;font-weight:700;border:1px solid var(--line);border-radius:999px;padding:1px 9px;background:transparent;color:var(--ink);cursor:pointer}
+.cbtn.ok[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#fff}
+.cbtn.ng[aria-pressed="true"]{background:var(--today);border-color:var(--today);color:#fff}
+.cbtn:disabled{opacity:.5;cursor:default}
+.cst.ok{color:var(--ok);font-weight:700}.cst.ng{color:var(--today);font-weight:700}
 .pcount.all{color:var(--ok);font-weight:700}
 .evm{width:10px;height:10px;border-radius:50%;background:var(--accent);margin:6px 0 0 4px}
 .addform label{font-size:11.5px;color:var(--muted);display:grid;gap:3px}
@@ -360,6 +367,39 @@ const HOLIDAYS=new Set(['2026-01-01','2026-01-12','2026-02-11','2026-02-23','202
   '2028-01-01','2028-01-10','2028-02-11','2028-02-23','2028-03-20','2028-04-29','2028-05-03','2028-05-04','2028-05-05','2028-07-17','2028-08-11','2028-09-18','2028-09-22','2028-10-09','2028-11-03','2028-11-23']);
 function isOff(dn){const w=parts(dn).w;return w===0||w===6||HOLIDAYS.has(dnToIso(dn));}
 function bizBack(dn){let n=0;while(isOff(dn)&&n<14){dn--;n++;}return dn;}
+/* カーボネーションチェック（2026-12-21 石原さん依頼）：石原タスク帳と同じ日に出す。数値はタスク帳（発酵記録から自動）で、ボードは OK／NG だけ。
+   日付：石原タスク帳が done シートに書く印「日付_cdate-バッチ-タンク」の日（タスク帳の決め方・設定（移送の何営業日後か）・手直し・ナイトロ缶がそのまま入る）。
+         タスク帳で「今回なし」にしたものは印「日付_cnone-バッチ-タンク」で出さない。
+         印が無いとき：移送（受入）の1営業日後（タスク帳の今の設定 a1）。ただし最初の詰め（缶・瓶・樽）の前営業日まで。移送が無ければ詰めの前営業日。
+   営業日は土日だけ休み（祝日は作業日。タスク帳と同じ）。
+   結果：OK＝done に「日付_キー」（キーに日付を入れていないので、日付がずれても OK のまま）、NG＝done に「押した日_キー.ng」。
+         NG なら次の営業日に「再カーボネーションチェック（n回目）」（最大6回）。
+   石原タスク帳の bsBoardLib にこの写しがある（キーの式・印の形を変えたら両方直す）。 */
+const CARB_FILL=['缶詰','瓶詰','樽詰'], CARB_AFTER=1;
+function wdBack(dn){while(parts(dn).w===0||parts(dn).w===6)dn--;return dn;}
+function wdFwd(dn){while(parts(dn).w===0||parts(dn).w===6)dn++;return dn;}
+function wdAdd(dn,n){for(let i=0;i<n;i++)dn=wdFwd(dn+1);return dn;}
+function carbPlanAll(sched,ids){const out=[];if(!sched)return out;
+  const ng={},okm={},cdate={},cnone=new Set();
+  for(const id of ids){let m=id.match(/^(\d{4}-\d{2}-\d{2})_(.+)\.ng$/);if(m){if(!ng[m[2]]||m[1]>ng[m[2]])ng[m[2]]=m[1];continue;}
+    m=id.match(/^(\d{4}-\d{2}-\d{2})_cdate-(.+)$/);if(m){if(!cdate[m[2]]||m[1]>cdate[m[2]])cdate[m[2]]=m[1];continue;}
+    m=id.match(/^\d{4}-\d{2}-\d{2}_cnone-(.+)$/);if(m){cnone.add(m[1]);continue;}
+    m=id.match(/^\d{4}-\d{2}-\d{2}_([0-9a-z]+)$/);if(m)okm[m[1]]=id;}
+  for(const t of sched.tanks)for(const s of t.segs){
+    const fills=s.events.filter(e=>CARB_FILL.includes(e.type)).sort((a,b)=>a.dn-b.dn);if(!fills.length)continue;
+    const bk=bkey(s),pk=bk+'-'+t.label,fd=fills[0].dn,who=(s.beer||s.name||'(名称なし)')+(s.no?' #'+s.no:'');
+    if(cnone.has(pk))continue;
+    let due;
+    if(cdate[pk])due=isoToDn(cdate[pk]);
+    else{const latest=wdBack(fd-1),m0=s.startType==='受入'&&s.startDn<=fd?s.startDn:null;due=m0!=null?Math.max(m0,Math.min(wdAdd(m0,CARB_AFTER),latest)):latest;}
+    let d=due;
+    for(let r=1;r<=6;r++){const key=h32(`cc|${bk}|${t.label}|${r}`),ds=dnToIso(d),ok=okm[key]||null,ngd=ng[key]||null;
+      out.push({key,dn:d,date:ds,round:r,tank:t.label,no:s.no,beer:s.beer||s.name||'',bk,pk,fill:fd,state:ok?'ok':ngd?'ng':'',ngDate:ngd,okId:ok,
+        next:!ok&&ngd?wdFwd(Math.max(d,isoToDn(ngd))+1):null,
+        text:(r===1?'カーボネーションチェック':`再カーボネーションチェック（${r}回目）`)+'　'+who});
+      if(ok||!ngd)break;
+      d=wdFwd(Math.max(d,isoToDn(ngd))+1);}}
+  return out;}
 function hueOf(s){return 'var(--h'+(parseInt(h32(s.beer||s.name||'x'),36)%8)+')';}
 
 /* ---------- derived tasks ---------- */
@@ -379,6 +419,7 @@ function tankTasks(D){const out=[],seen=new Set();if(!S.sched)return out;const d
     for(const e of s.events)for(const r of S.rules){if(r.kind!=='offset'||!cs(r.label)||!cs(r.event)||cs(r.event)==='仕込'||e.type!==cs(r.event))continue;
       const n=+r.days||0;let tg=e.dn+n;if(n<0)tg=bizBack(tg);
       if(tg===D)push(h32(`ro|${r.id}|${bkey(s)}|${ds}`),`${cs(r.label)}　${who}`,t.label,true,true);}}
+  for(const c of carbPlanAll(S.sched,Object.keys(S.done)))if(c.dn===D)push(c.key,c.text,c.tank,true,false,{carb:c});
   return out;}
 /* 仕込み準備の段（2026-12-10 石原さん依頼）：「仕込」の前日（-1）のルールを、バッチ・タンクごとに1つの「仕込み準備」にまとめる。
    段の順は PREP_ORDER（石原タスク帳の仕込み準備と同じ順）。ここに無い名前のルールは後ろに並ぶ。キーは各ルールのまま */
@@ -463,8 +504,13 @@ function dhHTML(seg,al){const inf=dhInfo(bkey(seg),seg.brewDn);
   const meta=inf.fd?'発酵終了 '+md(isoToDn(inf.fd)):'';
   return `<div class="dh">${chips}${meta?`<span class="dhm">${esc(meta)}</span>`:''}</div>`;}
 function taskLi({id,checked,text,meta,attrs,del}){return `<li class="task${checked?' done':''}"><input type="checkbox" id="${id}" ${attrs} ${checked?'checked':''} ${(!S.db||S.canWrite===false)?'disabled':''}><label for="${id}">${esc(text)}</label><span class="meta">${meta||''}${del||''}</span></li>`;}
+/* カーボネーションチェックの行：チェックの代わりに OK／NG のボタン（2026-12-21） */
+function carbLi(t,ds,id,lateMeta){const c=t.carb,dis=(!S.db||S.canWrite===false)?'disabled':'';
+  const st=c.state==='ok'?'<span class="cst ok">OK</span>':c.state==='ng'?`<span class="cst ng">NG → 再チェック ${md(c.next)}</span>`:'';
+  const a=`data-date="${ds}" data-key="${c.key}" data-label="${esc(t.text)}" data-state="${c.state}" data-okid="${c.okId||''}"`;
+  return `<li class="task carb${c.state?' done':''}"><span class="cmark ${c.state||''}" aria-hidden="true">${c.state==='ok'?'✓':c.state==='ng'?'!':''}</span><label id="${id}">${esc(t.text)}</label><span class="meta">${lateMeta||''}${st}<span class="tag">${esc(t.tank)}</span><button class="cbtn ok" type="button" data-carb="ok" ${a} aria-pressed="${c.state==='ok'}" ${dis}>OK</button><button class="cbtn ng" type="button" data-carb="ng" ${a} aria-pressed="${c.state==='ng'}" ${dis}>NG</button></span></li>`;}
 function renderTasks(){const D=isoToDn(S.view),ds=S.view;let total=0,doneN=0;const groups=[];
-  const tli=t=>{const c=isDone(ds,t.key);total++;if(c)doneN++;return taskLi({id:'d'+t.key,checked:c,text:t.text,meta:`<span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${ds}" data-key="${t.key}" data-label="${esc(t.text)}"`});};
+  const tli=t=>{if(t.carb){total++;if(t.carb.state)doneN++;return carbLi(t,ds,'d'+t.key);}const c=isDone(ds,t.key);total++;if(c)doneN++;return taskLi({id:'d'+t.key,checked:c,text:t.text,meta:`<span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${ds}" data-key="${t.key}" data-label="${esc(t.text)}"`});};
   const tt=prepSplit(tankTasks(D)).map(({t,g})=>{if(t)return tli(t);
     const dn=g.steps.filter(x=>isDone(ds,x.key)).length,all=dn===g.steps.length;total+=g.steps.length;doneN+=dn;
     const pk=esc(JSON.stringify(g.steps.map(x=>[x.key,x.text])));
@@ -476,7 +522,7 @@ function renderTasks(){const D=isoToDn(S.view),ds=S.view;let total=0,doneN=0;con
   if(evs.length)groups.push(['予定',evs,'']);
   groups.push(['タンク作業（スケジュールから）',tt,'この日のタンク作業はありません']);
   const carry=[];for(let k=3;k>=1;k--){const pd=D-k,pds=dnToIso(pd);if(pds<dnToIso(isoToDn(S.today)-3))continue;
-    for(const t of tankTasks(pd))if(!isDone(pds,t.key))carry.push(taskLi({id:'c'+t.key+k,checked:false,text:t.prep?'仕込み準備：'+t.text:t.text,meta:`<span class="late">${md(pd)}</span><span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${pds}" data-key="${t.key}" data-label="${esc(t.text)}"`}));}
+    for(const t of tankTasks(pd))if(t.carb){if(!t.carb.state)carry.push(carbLi(t,pds,'c'+t.key+k,`<span class="late">${md(pd)}</span>`));}else if(!isDone(pds,t.key))carry.push(taskLi({id:'c'+t.key+k,checked:false,text:t.prep?'仕込み準備：'+t.text:t.text,meta:`<span class="late">${md(pd)}</span><span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${pds}" data-key="${t.key}" data-label="${esc(t.text)}"`}));}
   if(carry.length)groups.push(['持ち越し（過去3日の未完了）',carry,'']);
   const rt=routinesFor(D).map(r=>{const key='r-'+r.id,c=isDone(ds,key);total++;if(c)doneN++;return taskLi({id:'r'+r.id,checked:c,text:cs(r.title)||'（無題）',meta:(r.freq==='interval'&&!c?`<span>${(l=>l?'前回 '+md(isoToDn(l)):'未実施')(intervalLast(r,ds))}</span>`:'')+(r.note?`<span>${esc(r.note)}</span>`:''),attrs:`data-date="${ds}" data-key="${key}" data-label="${esc(cs(r.title))}"`});});
   groups.push(['定例',rt,S.db?'この日の定例タスクはありません':'']);
@@ -543,6 +589,20 @@ document.addEventListener('change',async ev=>{const el=ev.target;if(!S.db||!el.d
   let ks=[];try{ks=JSON.parse(el.dataset.pkeys);}catch(e){return;}const ds=el.dataset.date,on=el.checked;
   try{for(const [key,label] of ks){const id=ds+'_'+key;if(on===isDone(ds,key))continue;
       if(on)await S.db.doc('done/'+id).set({date:ds,key,label,at:Date.now()});else await S.db.doc('done/'+id).delete();}
+  }catch(e){writeErr(e);}});
+/* カーボネーションチェックの OK／NG（2026-12-21）。同じボタンをもう一度押すと取り消し */
+document.addEventListener('click',async ev=>{const b=ev.target.closest&&ev.target.closest('[data-carb]');if(!b||!S.db)return;
+  const ds=b.dataset.date,key=b.dataset.key,label=b.dataset.label||'',v=b.dataset.carb,cur=b.dataset.state;
+  const okId=b.dataset.okid||(ds+'_'+key),ngIds=Object.keys(S.done).filter(id=>id.endsWith('_'+key+'.ng'));
+  try{
+    if(v==='ok'){if(cur==='ok'){await S.db.doc('done/'+okId).delete();return;}
+      for(const id of ngIds)await S.db.doc('done/'+id).delete();
+      await S.db.doc('done/'+okId).set({date:ds,key,label:label+'　OK',at:Date.now()});}
+    else{if(cur==='ng'){for(const id of ngIds)await S.db.doc('done/'+id).delete();return;}
+      if(cur==='ok')await S.db.doc('done/'+okId).delete();
+      const nd=ds>S.today?ds:S.today;
+      await S.db.doc('done/'+nd+'_'+key+'.ng').set({date:nd,key:key+'.ng',label:label+'　NG',at:Date.now()});
+      toast('NG を記録しました。次の営業日に再チェックが出ます');}
   }catch(e){writeErr(e);}});
 document.addEventListener('click',async ev=>{
   const b=ev.target.closest('[data-del],[data-rdel],[data-ldel]');if(!b||!S.db)return;
