@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/favicon-64.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="原料棚卸"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F3F4F1"><script>window.GC_API="https://script.google.com/macros/s/AKfycbzpSssoQ8ryl_89Bh8yCd2RLv17gg8bNGsIf4zYC_OcReZrceCiW7OQm38fcCcrudScSw/exec";window.GC_VERSION="20261027-1420";</script></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/favicon-64.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="原料棚卸"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#F3F4F1"><script>window.GC_API="https://script.google.com/macros/s/AKfycbzpSssoQ8ryl_89Bh8yCd2RLv17gg8bNGsIf4zYC_OcReZrceCiW7OQm38fcCcrudScSw/exec";window.GC_VERSION="20261223-1552";</script></head><body>
 <title>原料棚卸カウンター（スマホ）</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -99,6 +99,7 @@ tr:last-child td{border-bottom:0}
 .sum{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px}
 .sum b{font-family:var(--f-num);font-size:18px;display:block}
 .sum.bad b{color:var(--warn)} .sum.good b{color:var(--ok)} .sum.tmp b{color:var(--note)}
+.bookbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;margin-top:12px;font-size:13px;color:var(--muted)}.bookbar b{color:var(--ink)}.bkst{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px 10px}.bkwait{color:var(--note);font-weight:700}.bkok{color:var(--ok);font-weight:700}.bkbad{color:var(--warn);font-weight:700}
 .phmeta{font-size:12px;color:var(--muted);margin:24px 0 0}.phmeta a{color:var(--malt)}
 /* スマホ版 */
 .phbar{font-size:13px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0 8px;display:grid;gap:4px}
@@ -132,6 +133,7 @@ tr:last-child td{border-bottom:0}
     </div>
     <nav class="tabs" id="tabs" role="tablist" hidden></nav>
   </header>
+  <div class="bookbar" id="bookBar" hidden></div>
   <main id="main">
     <div class="start">
       <h2>読み込み中です</h2>
@@ -145,7 +147,7 @@ tr:last-child td{border-bottom:0}
 <script id="genryo-core">
 /* GENRYO-CORE-BEGIN（原料棚卸カウンター：スマホ版の受付を当てる規則。カウンター・スマホ版・Apps Script・gen/genryo_inbox.js で同じもの） */
 var GC_PLACES = ['room', 'f1', 'f2'];
-var GC_PATH_RE = /^(counts\/[A-Za-z0-9_.~:@+\-]{1,200}|sessions\/\d{4}-(0[1-9]|1[0-2]))$/;
+var GC_PATH_RE = /^(counts\/[A-Za-z0-9_.~:@+\-]{1,200}|sessions\/\d{4}-(0[1-9]|1[0-2])|req\/book)$/;
 var GC_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 function gcStr(v, n) { return v == null ? null : String(v).slice(0, n); }
 function gcNum(v) { if (v == null || v === '') return null; var x = Number(v); return isFinite(x) ? Math.max(0, Math.min(99999, x)) : null; }
@@ -156,6 +158,11 @@ function gcClean(op) {
   if (!GC_PATH_RE.test(path)) throw new Error('記録の場所が不正です');
   var o = { op: op.op, path: path, at: gcStr(op.at || new Date().toISOString(), 40), by: gcStr(op.by, 80) };
   var d = op.data || {};
+  if (path === 'req/book') {   // 帳簿の更新の依頼（2026-12-23）。記録ではないので gcApply は当てず、カウンターが拾って更新する
+    if (op.op !== 'set') throw new Error('依頼の種類が不正です');
+    o.data = { by: o.by, at: o.at };
+    return o;
+  }
   if (path.indexOf('counts/') === 0) {
     var id = path.slice(7), parts = id.split('__');
     if (parts.length < 3 || !GC_MONTH_RE.test(parts[0]) || GC_PLACES.indexOf(parts[1]) < 0) throw new Error('記録の場所が不正です');
@@ -196,6 +203,7 @@ function gcSame(a, b) {
 function gcApply(cur, op0) {
   var op;
   try { op = gcClean(op0); } catch (e) { return { st: 'bad', msg: String(e && e.message || e) }; }
+  if (op.path === 'req/book') return { st: 'req', msg: '帳簿の更新の依頼' };
   var counts = op.path.indexOf('counts/') === 0;
   if (counts) {
     if (op.op === 'delete') {
@@ -256,7 +264,7 @@ function rebuild(){
   for(const x of local)if(!seen.has(x.opId))ops.push(x);
   for(const x of ops){const p=x.op&&x.op.path;if(!p)continue;const r=gcApply(m.has(p)?m.get(p):null,x.op);if(r.st!=="ok")continue;
     if(r.w.kind==="delete")m.delete(p);else if(r.w.kind==="set")m.set(p,r.w.data);else m.set(p,{...m.get(p),...r.w.data})}
-  docs=m;for(const s of subs)fire(s);
+  docs=m;for(const s of subs)fire(s);if(typeof window.phBookChanged==="function")window.phBookChanged();
 }
 function fire(s){
   if(!gotSnap)return;
@@ -281,12 +289,23 @@ function queue(op){
   try{gcClean(o)}catch(e){bar("この記録は送れません："+e.message);return}
   local.push({opId:uid(),op:o,state:"queue"});save();rebuild();bar();flush();
 }
+/* 「帳簿を更新」の依頼（2026-12-23）：受付シートに req/book を1行。PCでカウンターを開くと更新され、行に ok が付く */
+const isReq=x=>!!(x&&x.op&&x.op.path==="req/book");
+const nm=s=>String(s||"").replace(/^phone:/,"");
+window.phBook={
+  state(){
+    const l=local.filter(isReq).pop();if(l&&l.state!=="sent")return{st:"queue"};
+    const w=(inbox.pending||[]).filter(isReq).pop()||l;if(w)return{st:"wait",at:w.op.at,by:nm(w.op.by)};
+    const r=(inbox.recent||[]).filter(isReq).pop();return r?{st:r.state==="ok"?"ok":"bad",at:r.at}:null;
+  },
+  request(){const s=this.state();if(s&&(s.st==="queue"||s.st==="wait"))return;queue({op:"set",path:"req/book",data:{}})}
+};
 function flush(){
   if(sending)return;
   const q=local.filter(x=>x.state==="queue").slice(0,20);if(!q.length)return;
   sending=true;q.forEach(x=>x.state="sending");bar();
   api("submit",q.map(x=>({opId:x.opId,op:x.op})))
-    .then(()=>{sending=false;q.forEach(x=>x.state="sent");save();bar();if(local.some(x=>x.state==="queue"))flush()})
+    .then(()=>{sending=false;q.forEach(x=>x.state="sent");save();bar();rebuild();if(local.some(x=>x.state==="queue"))flush()})
     .catch(e=>{sending=false;q.forEach(x=>x.state="queue");save();bar("送れませんでした（"+String(e&&e.message||e).slice(0,60)+"）。電波のよい所で「もう一度送る」を押してください")});
 }
 function load(manual){
@@ -300,7 +319,7 @@ let barMsg="",barT=null;
 function bar(msg){
   if(msg!=null&&msg!==""){barMsg=msg;clearTimeout(barT);barT=setTimeout(()=>{barMsg="";bar()},6000)}
   const el=document.getElementById("phBar");if(!el)return;
-  const q=local.filter(x=>x.state!=="sent").length,w=local.filter(x=>x.state==="sent").length+(inbox.pending||[]).length;
+  const q=local.filter(x=>x.state!=="sent").length,w=local.filter(x=>x.state==="sent"&&!isReq(x)).length+(inbox.pending||[]).filter(x=>!isReq(x)).length;
   el.innerHTML=`<div class="phrow"><span>アプリ版　<b>${snap?hm(snap.updatedAt)+" の写し":"読み込み中…"}</b>${q?`　<span class="phwarn">送信中・未送信 ${q}件</span>`:""}${w?`　<span class="phwait">PCへの反映待ち ${w}件</span>`:""}</span>
     <span class="phact">${q&&!sending?`<button type="button" id="phRetry">もう一度送る</button>`:""}<button type="button" id="phSync"${busy?" disabled":""}>${busy?"同期中…":"同期"}</button></span></div>
     <div class="phrow phsub"><span>記録する人：<b>${esc(NAME||"—")}</b> <button type="button" class="phlink" id="phName">変える</button></span></div>
@@ -536,7 +555,7 @@ function renderStart(){
     <label class="row"><span class="lbl">対象の月</span><select class="sel" id="monthSel">${[-1,0,1].map(k=>{const v=shiftMonth(defaultMonth(),k);return `<option value="${v}" ${v===m?"selected":""}>${monthLabel(v)}</option>`}).join("")}</select></label>
     <p>帳簿は ${esc(S.master?S.master.asOf:"—")} 時点の残高を使います（数え終わるまで見えません）。</p>
     <div><button class="btn primary" data-act="start" ${S.master?"":"disabled"}>${monthLabel(m)}の棚卸を始める</button></div>
-    ${S.master?"":`<div class="notice">品目リストがまだ用意されていません。Claude に「棚卸カウンターの帳簿を更新」と頼んでください。</div>`}
+    ${S.master?"":`<div class="notice">品目リストがまだ用意されていません。上の「帳簿を更新」を押してください。</div>`}
   </div>`;
 }
 function updateBar(){
@@ -555,6 +574,7 @@ async function render(){
   $("#monthChip").textContent=S.month?monthLabel(S.month):"—";
   const focus=document.activeElement&&document.activeElement.id?{id:document.activeElement.id,s:document.activeElement.selectionStart,e:document.activeElement.selectionEnd}:null;
   if(!S.db){return}
+  bookBar();
   if(!S.session)renderStart();
   else if(S.view==="rec")renderRec();
   else renderCount();
@@ -626,6 +646,7 @@ function subscribeMonth(){
   },err=>toast("読み込みが止まりました。開き直してください"));
 }
 
+
 /* ---- PH-SYNC-BEGIN スマホ版（Apps Script・合言葉なし）との連携（2026-10-27） ----
    スプレッドシート「原料棚卸カウンター（スマホ用）」（下の ID）：
      data シート … このカウンターの写し。1行目 [時刻, page/auto]、2行目 [v1]、3行目〜 [種類, ~JSON]
@@ -637,7 +658,7 @@ function subscribeMonth(){
 const PH_SHEET='1slKo3S9_kSNc5GMF0vKkws_lT5p-UjkfhFDF3X-yrow';
 const PH_URL='https://narabrewing2018.github.io/brew-board/genryo/';   // スマホ版（アプリ版）
 const PH_CELL=40000;
-let mcpNs, phBusy=false, phAgain=false, phTimer=null, phLastKey=null, phOff=false, phPageSent=false, phPullAt=0, phMsg="";
+let mcpNs, phBusy=false, phAgain=false, phTimer=null, phLastKey=null, phOff=false, phPageSent=false, phPullAt=0, phMsg="", phReqs=[], phReqAt=0;
 async function phMcp(){if(mcpNs===undefined){try{mcpNs=await window.claude?.use?.("mcp")}catch(_){mcpNs=null}}return mcpNs}
 function phVals(r){let p=r&&r.payload;if(typeof p==="string"){try{p=JSON.parse(p)}catch(_){p=null}}if(!p||typeof p!=="object")throw new Error("読めませんでした");return p.values||[]}
 function phJst(){return new Date(Date.now()+9*36e5).toISOString().slice(0,19)+"+09:00"}
@@ -650,7 +671,7 @@ async function phPull(force){
   try{
     const m=await phMcp();if(!m){phOff=true;phMsg="スマホ版の記録は、この画面からは取り込めません（毎朝の帳簿更新で取り込みます）";phShow();return}
     const rows=phVals(await m.callTool("Google Sheets","get_values",{spreadsheetId:PH_SHEET,range:"受付!A2:H5000"}));
-    const items=[];rows.forEach((r,i)=>{if(r[5])return;let s=String(r[4]||"");if(s[0]==="~")s=s.slice(1);let op=null;try{op=JSON.parse(s)}catch(_){}items.push({row:i+2,op})});
+    const items=[],reqs=[];rows.forEach((r,i)=>{if(r[5])return;let s=String(r[4]||"");if(s[0]==="~")s=s.slice(1);let op=null;try{op=JSON.parse(s)}catch(_){}if(op&&op.path==="req/book")reqs.push(i+2);else items.push({row:i+2,op})});
     if(items.length){
       const now=phJst(),marks=[],cache=new Map();let n=0,old=0;
       for(const it of items){
@@ -679,7 +700,14 @@ async function phPull(force){
       if(n||old)toast(`スマホ版の記録を${n}件取り込みました${old?`（${old}件はこちらの記録のほうが新しいので残しました）`:""}`);
     }
     phSoon(0);
+    phReqs=reqs;
+    if(reqs.length&&!(BK.bad&&Date.now()-phReqAt<600e3)&&!BK.busy){phReqAt=Date.now();bookRun(true)}   // スマホ版からの「帳簿を更新」の依頼（2026-12-23）。失敗したら10分は自動でやり直さない
   }catch(err){if(PH_DENY.includes(err&&err.code)){phOff=true;phMsg="スマホ版と連携できません（Google Sheets の許可がありません）。毎朝の帳簿更新では連携します";phShow()}}
+}
+/** 帳簿の更新が済んだら、スマホ版からの依頼の行に ok を書く */
+async function phReqDone(m){
+  const rows=phReqs;phReqs=[];
+  for(const row of rows)await m.callTool("Google Sheets","update_values",{spreadsheetId:PH_SHEET,range:`受付!F${row}:H${row}`,values:[["ok",phJst(),"帳簿を更新／カウンター"]]});
 }
 function phSoon(ms){if(window.__PHONE||phOff)return;clearTimeout(phTimer);phTimer=setTimeout(phMirror,ms==null?4000:ms)}
 function phMonths(){const d=defaultMonth();return [...new Set([shiftMonth(d,-1),d,shiftMonth(d,1),S.month].filter(Boolean))]}
@@ -730,6 +758,31 @@ async function phMirror(){
 }
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")phPull()});
 /* ---- PH-SYNC-END ---- */
+
+/* ---- BOOK-UI-BEGIN 「帳簿を更新」ボタン（2026-12-23）。カウンターとスマホ版で共通 ----
+   カウンター … bookRun（下の BOOK-PC）が受払簿（麦芽・酵母）を OneDrive から直接読み、master/current を今日時点の残高で入れ替える。期間外でも動く。
+   スマホ版   … 受付シートに依頼（req/book）を1行足す。PCでカウンターを開いたとき（タブに戻ったとき）に phPull が拾って bookRun を動かす。 */
+const BK={busy:false,msg:"",bad:false};
+function bookMd(s){return String(s||"").replace(/^\d{4}-0?(\d+)-0?(\d+)$/,"$1/$2")}
+function bookBar(){
+  const el=$("#bookBar");if(!el)return;
+  if(!S.db){el.hidden=true;return}
+  el.hidden=false;
+  const m=S.master,when=m?`${esc(bookMd(m.asOf))} 時点${m.updatedAt?`（${esc(hhmm(m.updatedAt))} 更新）`:""}`:"まだありません";
+  let st="",dis=BK.busy||S.readonly;
+  if(window.__PHONE){
+    const r=window.phBook?window.phBook.state():null;
+    if(r&&r.st==="queue"){st=`<span class="bkwait">依頼を送信中・未送信</span>`;dis=true}
+    else if(r&&r.st==="wait"){st=`<span class="bkwait">依頼済み（PCで反映待ち）</span><span>${esc(hhmm(r.at))} ${esc(r.by)}</span>`;dis=true}
+    else if(r&&r.st==="ok")st=`<span class="bkok">依頼の更新が済みました（${esc(hhmm(r.at))}）</span>`;
+    else if(r&&r.st==="bad")st=`<span class="bkbad">依頼を受け取れませんでした。もう一度押してください</span>`;
+  }else if(BK.msg)st=`<span class="${BK.bad?"bkbad":BK.busy?"bkwait":"bkok"}">${esc(BK.msg)}</span>`;
+  const h=`<span>帳簿：<b>${when}</b></span><button type="button" class="btn small" id="bookBtn" ${dis?"disabled":""}>${BK.busy?"更新中…":"帳簿を更新"}</button>${st?`<div class="bkst" role="status">${st}</div>`:""}`;
+  if(el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h}
+}
+document.addEventListener("click",e=>{if(!e.target.closest("#bookBtn"))return;if(window.__PHONE)window.phBook&&window.phBook.request();else bookRun();bookBar()});
+window.phBookChanged=()=>bookBar();
+/* ---- BOOK-UI-END ---- */
 
 (async()=>{
   S.month=defaultMonth();
