@@ -701,7 +701,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){const t=t
   window.addEventListener('appinstalled',()=>{bar.hidden=true;});
 })();
 /* ---------- app: new-version notice ---------- */
-const APP_VERSION='20261210-1425';
+const APP_VERSION='20261228-1327';
 let updateShown=false;
 async function checkUpdate(){if(updateShown||!navigator.onLine)return;
   try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
