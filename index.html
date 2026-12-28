@@ -121,6 +121,7 @@ button,input,select{font:inherit;color:inherit}
 .task input{width:17px;height:17px;margin:2px 0 0;accent-color:var(--accent)}
 .task label{cursor:pointer;overflow-wrap:anywhere}
 .task.done label{color:var(--muted);text-decoration:line-through}
+.task.noted .meta{grid-column:2/-1;margin-top:-6px;white-space:normal;overflow-wrap:anywhere;flex-wrap:wrap}
 .task .meta{font-size:11.5px;color:var(--muted);white-space:nowrap;display:flex;gap:6px;align-items:center}
 .tag{font-family:var(--f-mono);font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px}
 .late{color:var(--today);font-weight:700}
@@ -503,7 +504,7 @@ function dhHTML(seg,al){const inf=dhInfo(bkey(seg),seg.brewDn);
   const chips=it.length?it.map(([f,l,p,d])=>{const late=(al||[]).some(a=>a.f===f);return `<span class="dhc ${d?'on':late?'late':''}">${l} ${d?'✓<span class="mono">'+md(isoToDn(d))+'</span>':'未記録'}</span>`;}).join(''):'<span class="dhc">DHなし</span>';
   const meta=inf.fd?'発酵終了 '+md(isoToDn(inf.fd)):'';
   return `<div class="dh">${chips}${meta?`<span class="dhm">${esc(meta)}</span>`:''}</div>`;}
-function taskLi({id,checked,text,meta,attrs,del}){return `<li class="task${checked?' done':''}"><input type="checkbox" id="${id}" ${attrs} ${checked?'checked':''} ${(!S.db||S.canWrite===false)?'disabled':''}><label for="${id}">${esc(text)}</label><span class="meta">${meta||''}${del||''}</span></li>`;}
+function taskLi({id,checked,text,meta,attrs,del,noted}){return `<li class="task${checked?' done':''}${noted?' noted':''}"><input type="checkbox" id="${id}" ${attrs} ${checked?'checked':''} ${(!S.db||S.canWrite===false)?'disabled':''}><label for="${id}">${esc(text)}</label><span class="meta">${meta||''}${del||''}</span></li>`;}
 /* カーボネーションチェックの行：チェックの代わりに OK／NG のボタン（2026-12-21） */
 function carbLi(t,ds,id,lateMeta){const c=t.carb,dis=(!S.db||S.canWrite===false)?'disabled':'';
   const st=c.state==='ok'?'<span class="cst ok">OK</span>':c.state==='ng'?`<span class="cst ng">NG → 再チェック ${md(c.next)}</span>`:'';
@@ -524,7 +525,7 @@ function renderTasks(){const D=isoToDn(S.view),ds=S.view;let total=0,doneN=0;con
   const carry=[];for(let k=3;k>=1;k--){const pd=D-k,pds=dnToIso(pd);if(pds<dnToIso(isoToDn(S.today)-3))continue;
     for(const t of tankTasks(pd))if(t.carb){if(!t.carb.state)carry.push(carbLi(t,pds,'c'+t.key+k,`<span class="late">${md(pd)}</span>`));}else if(!isDone(pds,t.key))carry.push(taskLi({id:'c'+t.key+k,checked:false,text:t.prep?'仕込み準備：'+t.text:t.text,meta:`<span class="late">${md(pd)}</span><span class="tag">${esc(t.tank)}</span>`,attrs:`data-date="${pds}" data-key="${t.key}" data-label="${esc(t.text)}"`}));}
   if(carry.length)groups.push(['持ち越し（過去3日の未完了）',carry,'']);
-  const rt=routinesFor(D).map(r=>{const key='r-'+r.id,c=isDone(ds,key);total++;if(c)doneN++;return taskLi({id:'r'+r.id,checked:c,text:cs(r.title)||'（無題）',meta:(r.freq==='interval'&&!c?`<span>${(l=>l?'前回 '+md(isoToDn(l)):'未実施')(intervalLast(r,ds))}</span>`:'')+(r.note?`<span>${esc(r.note)}</span>`:''),attrs:`data-date="${ds}" data-key="${key}" data-label="${esc(cs(r.title))}"`});});
+  const rt=routinesFor(D).map(r=>{const key='r-'+r.id,c=isDone(ds,key);total++;if(c)doneN++;return taskLi({id:'r'+r.id,checked:c,text:cs(r.title)||'（無題）',meta:(r.freq==='interval'&&!c?`<span>${(l=>l?'前回 '+md(isoToDn(l)):'未実施')(intervalLast(r,ds))}</span>`:'')+(r.note?`<span>${esc(r.note).replace(/\d{1,2}\/\d{1,2}（.）/g,'<span style="white-space:nowrap">$&</span>')}</span>`:''),noted:!!r.note,attrs:`data-date="${ds}" data-key="${key}" data-label="${esc(cs(r.title))}"`});});
   groups.push(['定例',rt,S.db?'この日の定例タスクはありません':'']);
   const adhoc=S.tasks.filter(t=>(!t.done&&cs(t.due)<=ds)||(t.done&&(t.doneDate===ds||(!t.doneDate&&t.due===ds)))).sort((a,b)=>cs(a.due).localeCompare(cs(b.due)))
     .map(t=>{total++;if(t.done)doneN++;const late=!t.done&&t.due<ds;
